@@ -16,25 +16,45 @@ app.use(cors());
 // Serve static files
 app.use(express.static(__dirname));
 
-// Proxy middleware
+// Proxy middleware with better configuration
 app.use(
   '/proxy',
   createProxyMiddleware({
     router: (req) => {
       let targetUrl = req.query.url || req.path.replace('/proxy/', '');
+      
+      // Decode URL
+      try {
+        targetUrl = decodeURIComponent(targetUrl);
+      } catch (e) {
+        // URL might not be encoded
+      }
+      
       if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
         targetUrl = 'https://' + targetUrl;
       }
+      
+      console.log('Proxying to:', targetUrl);
       return targetUrl;
     },
     changeOrigin: true,
-    pathRewrite: (path) => path.replace(/^\/proxy/, ''),
+    pathRewrite: (path) => {
+      const newPath = path.replace(/^\/proxy/, '');
+      return newPath || '/';
+    },
+    onProxyReq: (proxyReq, req, res) => {
+      // Remove host header to let the target set it
+      proxyReq.removeHeader('host');
+    },
     onError: (err, req, res) => {
+      console.error('Proxy error:', err);
       res.status(500).json({
         error: 'Proxy error',
-        message: err.message
+        message: err.message,
+        details: err.toString()
       });
-    }
+    },
+    logLevel: 'debug'
   })
 );
 
@@ -43,8 +63,13 @@ app.get('/', (req, res) => {
   res.sendFile(join(__dirname, 'index.html'));
 });
 
+// Health check
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
 app.listen(PORT, () => {
   console.log(`\n🌐 ProxyLife is running!`);
-  console.log(`📍 Open: http://localhost:${PORT}`);
+  console.log(`📋 Open: http://localhost:${PORT}`);
   console.log(`\n✨ Ready to proxy any website!\n`);
 });
